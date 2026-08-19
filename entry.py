@@ -10,9 +10,10 @@ Kling, Seedance, MiniMax, HappyHorse and more. Routes used:
 - ``POST /v1/uploads/images|videos``       host local assets (generation routes take URLs only)
 
 Model choice is per node: ``TONGFLOW_SLOT_MODELS`` is the curated shortlist
-(first entry = default). ToAPIs' model list (``GET /v1/models?type=all``) is
-per-key and needs auth, so there is no public catalog for the canvas to fetch;
-at run time any id that list knows is accepted as well.
+(first entry = default) and ``TONGFLOW_MODEL_CATALOG`` lets the canvas extend
+each dropdown live from the key's own model list (``GET /v1/models?type=all``,
+proxied by the app because it needs the bearer token). At run time any id that
+list knows is accepted as well.
 """
 
 from __future__ import annotations
@@ -39,16 +40,23 @@ from tongflow.models.image_fusion import ImageFusionInput, ImageFusionOutput
 from tongflow.models.image_gen import ImageGenInput, ImageGenOutput
 from tongflow.models.image_gen_text import ImageGenTextInput, ImageGenTextOutput
 from tongflow.models.image_gen_video import ImageGenVideoInput, ImageGenVideoOutput
+from tongflow.models.image_image_gen_video import ImageImageGenVideoInput, ImageImageGenVideoOutput
 from tongflow.models.images_gen_video import ImagesGenVideoInput, ImagesGenVideoOutput
+from tongflow.models.refs_gen_video import RefsGenVideoInput, RefsGenVideoOutput
 from tongflow.models.split_text import SplitTextInput, SplitTextOutput
 from tongflow.models.text_gen_video import TextGenVideoInput, TextGenVideoOutput
 from tongflow.models.video_edit import VideoEditInput, VideoEditOutput
+from tongflow.models.video_image_gen_video_mix import (
+    VideoImageGenVideoMixInput,
+    VideoImageGenVideoMixOutput,
+)
 
 # ── Per-node model picker ───────────────────────────────────────────────────
 # Pure dict literal read by the platform scanner via AST (no variable
 # references — the text list is repeated verbatim on purpose). First entry per
-# slot = default. _active_model() also accepts any id the key's own model list
-# (GET /v1/models?type=all) exposes, so ids outside the shortlist still work.
+# slot = default. This is only the curated shortlist; TONGFLOW_MODEL_CATALOG
+# below extends each dropdown from the key's live model list, and
+# _active_model() accepts any id that list exposes.
 TONGFLOW_SLOT_MODELS = {
     "gen-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-opus-4-6", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
     "split-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-opus-4-6", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
@@ -61,7 +69,40 @@ TONGFLOW_SLOT_MODELS = {
     "text-gen-video": ["sora-2-vvip", "veo3.1-fast", "veo3.1-quality", "seedance-2", "seedance-2-fast", "kling-v3", "kling-3.0-turbo", "MiniMax-H3", "wan2.6", "happyhorse-1.1", "viduq3"],
     "image-gen-video": ["sora-2-vvip", "veo3.1-fast", "veo3.1-quality", "seedance-2", "seedance-2-fast", "kling-v3", "kling-3.0-turbo", "MiniMax-H3", "wan2.6", "happyhorse-1.1", "viduq3", "grok-video-1.5"],
     "images-gen-video": ["seedance-2", "seedance-2-fast", "MiniMax-H3", "kling-v3", "happyhorse-1.1", "viduq3"],
+    "image-image-gen-video": ["seedance-2", "seedance-2-fast", "MiniMax-H3", "kling-v3", "veo3.1-fast", "veo3.1-quality", "viduq3"],
+    "refs-gen-video": ["seedance-2", "seedance-2-fast", "MiniMax-H3", "kling-v3-omni"],
+    "video-image-gen-video-mix": ["seedance-2", "seedance-2-fast", "MiniMax-H3", "kling-v3-omni"],
     "video-edit": ["happyhorse-1.1"],
+}
+
+# Live catalog for the canvas dropdowns. ToAPIs' model list is per-key and
+# needs the bearer token, so `authEnv` makes the app proxy the fetch
+# server-side (GET /api/plugins/model-catalog) instead of the browser calling
+# ToAPIs directly. A record matches a slot when every token is a substring of
+# the named field (arrays are JSON-serialized first); `supported_endpoint_types`
+# carries values like "chat_completions", so the tokens are deliberately the
+# short family words that survive ToAPIs' naming.
+TONGFLOW_MODEL_CATALOG = {
+    "url": "https://toapis.com/v1/models?type=all",
+    "authEnv": "TOAPIS_API_KEY",
+    "items": "data",
+    "id": "id",
+    "slots": {
+        "gen-text": {"supported_endpoint_types": "chat"},
+        "split-text": {"supported_endpoint_types": "chat"},
+        "combine-text": {"supported_endpoint_types": "chat"},
+        "image-describe": {"supported_endpoint_types": "chat"},
+        "image-gen-text": {"supported_endpoint_types": "chat"},
+        "image-gen": {"supported_endpoint_types": "image"},
+        "image-edit": {"supported_endpoint_types": "image"},
+        "image-fusion": {"supported_endpoint_types": "image"},
+        "text-gen-video": {"supported_endpoint_types": "video"},
+        "image-gen-video": {"supported_endpoint_types": "video"},
+        "images-gen-video": {"supported_endpoint_types": "video"},
+        "image-image-gen-video": {"supported_endpoint_types": "video"},
+        "refs-gen-video": {"supported_endpoint_types": "video"},
+        "video-image-gen-video-mix": {"supported_endpoint_types": "video"},
+    },
 }
 
 # Plugin logs go to stderr — stdout is reserved for the ABI JSON response.
@@ -231,12 +272,12 @@ _KEY_MODELS: set[str] | None = None
 
 
 def _key_model_ids() -> set[str]:
-    """Ids the current key may use (``GET /v1/models?type=all``); empty on failure."""
+    """Ids the current key may use (the catalog URL, any slot); empty on failure."""
     global _KEY_MODELS
     if _KEY_MODELS is None:
         ids: set[str] = set()
         try:
-            obj = _json_request("GET", _base_url() + "/models?type=all", timeout=30)
+            obj = _json_request("GET", str(TONGFLOW_MODEL_CATALOG["url"]), timeout=30)
             for rec in obj.get("data") or []:
                 mid = rec.get("id") if isinstance(rec, dict) else None
                 if isinstance(mid, str) and mid.strip():
@@ -634,6 +675,91 @@ def images_gen_video(input: ImagesGenVideoInput) -> ImagesGenVideoOutput:
     return ImagesGenVideoOutput(success=True, video=video)
 
 
+def _roles_video(
+    slot: str,
+    prompt: str,
+    duration: Optional[float],
+    width: Optional[int],
+    height: Optional[int],
+    *,
+    first: Optional[Asset] = None,
+    last: Optional[Asset] = None,
+    ref_images: Optional[List[Asset]] = None,
+    ref_videos: Optional[List[Asset]] = None,
+) -> Asset:
+    """Role-explicit submit (`image_with_roles` / `video_with_roles`) for
+    first/last-frame and multimodal-reference generation."""
+    model = _active_model(slot)
+    body: Dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "duration": _seconds(duration),
+        "aspect_ratio": _ratio(width, height, VIDEO_RATIOS, DEFAULT_VIDEO_RATIO),
+    }
+    image_roles: List[Dict[str, str]] = []
+    if first is not None:
+        image_roles.append({"url": _upload_image(first), "role": "first_frame"})
+    if last is not None:
+        image_roles.append({"url": _upload_image(last), "role": "last_frame"})
+    for img in ref_images or []:
+        image_roles.append({"url": _upload_image(img), "role": "reference_image"})
+    if image_roles:
+        body["image_with_roles"] = image_roles
+        # Veo's frame mode takes the frames as a plain ordered list instead.
+        if model.startswith("veo") and first is not None and last is not None:
+            body["image_urls"] = [r["url"] for r in image_roles if r["role"] in ("first_frame", "last_frame")]
+            body["metadata"] = {"generation_type": "frame"}
+    if ref_videos:
+        body["video_with_roles"] = [
+            {"url": _upload_video(v), "role": "reference_video"} for v in ref_videos
+        ]
+    return _submit_video(body)
+
+
+@node_slot(NodeSlots.IMAGE_IMAGE_GEN_VIDEO)
+def image_image_gen_video(input: ImageImageGenVideoInput) -> ImageImageGenVideoOutput:
+    text = (input.text or "").strip()
+    if not text:
+        return ImageImageGenVideoOutput(success=False, error="Missing text prompt")
+    video = _roles_video(
+        "image-image-gen-video", text, input.duration, input.width, input.height,
+        first=input.image, last=input.end_image,
+    )
+    return ImageImageGenVideoOutput(success=True, video=video)
+
+
+@node_slot(NodeSlots.REFS_GEN_VIDEO)
+def refs_gen_video(input: RefsGenVideoInput) -> RefsGenVideoOutput:
+    text = (input.text or "").strip()
+    if not text:
+        return RefsGenVideoOutput(success=False, error="Missing text prompt")
+    images = list(input.images or [])
+    videos = list(input.videos or [])
+    if input.audios:
+        # ToAPIs documents image and video uploads only; reference audio needs a
+        # public URL we cannot produce from inline bytes.
+        return RefsGenVideoOutput(success=False, error="ToAPIs has no audio upload route; connect images and/or videos only")
+    if not images and not videos:
+        return RefsGenVideoOutput(success=False, error="refs-gen-video requires at least one reference image or video")
+    video = _roles_video(
+        "refs-gen-video", text, input.duration, input.width, input.height,
+        ref_images=images, ref_videos=videos,
+    )
+    return RefsGenVideoOutput(success=True, video=video)
+
+
+@node_slot(NodeSlots.VIDEO_IMAGE_GEN_VIDEO_MIX)
+def video_image_gen_video_mix(input: VideoImageGenVideoMixInput) -> VideoImageGenVideoMixOutput:
+    text = (input.text or "").strip()
+    if not text:
+        return VideoImageGenVideoMixOutput(success=False, error="Missing text prompt")
+    video = _roles_video(
+        "video-image-gen-video-mix", text, None, None, None,
+        ref_images=[input.image], ref_videos=[input.video],
+    )
+    return VideoImageGenVideoMixOutput(success=True, video=video)
+
+
 @node_slot(NodeSlots.VIDEO_EDIT)
 def video_edit(input: VideoEditInput) -> VideoEditOutput:
     text = (input.text or "").strip()
@@ -665,6 +791,9 @@ _SLOT_HANDLERS: Dict[str, Any] = {
     NodeSlots.TEXT_GEN_VIDEO: text_gen_video,
     NodeSlots.IMAGE_GEN_VIDEO: image_gen_video,
     NodeSlots.IMAGES_GEN_VIDEO: images_gen_video,
+    NodeSlots.IMAGE_IMAGE_GEN_VIDEO: image_image_gen_video,
+    NodeSlots.REFS_GEN_VIDEO: refs_gen_video,
+    NodeSlots.VIDEO_IMAGE_GEN_VIDEO_MIX: video_image_gen_video_mix,
     NodeSlots.VIDEO_EDIT: video_edit,
 }
 
