@@ -24,6 +24,7 @@ import logging
 import os
 import sys
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -58,13 +59,13 @@ from tongflow.models.video_image_gen_video_mix import (
 # below extends each dropdown from the key's live model list, and
 # _active_model() accepts any id that list exposes.
 TONGFLOW_SLOT_MODELS = {
-    "gen-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-opus-4-6", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
-    "split-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-opus-4-6", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
-    "combine-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-opus-4-6", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
-    "image-describe": ["gpt-5.6-terra", "claude-sonnet-4-6", "gemini-3-flash-official", "gemini-3.1-pro-preview-official", "gpt-5.5"],
-    "image-gen-text": ["gpt-5.6-terra", "claude-sonnet-4-6", "gemini-3-flash-official", "gemini-3.1-pro-preview-official", "gpt-5.5"],
-    "image-gen": ["gpt-image-2", "gpt-image-2-vip", "doubao-seedream-5-0", "doubao-seedream-5-0-pro", "gemini-3-pro-image-preview", "flux-2-pro", "flux-2-flex", "grok-4-2-image"],
-    "image-edit": ["gpt-image-2", "gpt-image-2-vip", "doubao-seedream-5-0", "gemini-3-pro-image-preview", "flux-kontext-pro", "flux-kontext-max", "grok-4-2-image"],
+    "gen-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-sonnet-5", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
+    "split-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-sonnet-5", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
+    "combine-text": ["gpt-5.6-terra", "gpt-5.6-sol", "claude-sonnet-4-6", "claude-sonnet-5", "gemini-3.1-pro-preview-official", "gemini-3-flash-official", "deepseek-v3.2", "qwen3.5-plus", "glm-5", "kimi-k2.5", "MiniMax-M2.5"],
+    "image-describe": ["gpt-5.5", "gemini-3-flash-official", "gemini-3.1-pro-preview-official", "gpt-5.6-terra", "gpt-5.4"],
+    "image-gen-text": ["gpt-5.5", "gemini-3-flash-official", "gemini-3.1-pro-preview-official", "gpt-5.6-terra", "gpt-5.4"],
+    "image-gen": ["gpt-image-2", "gpt-image-2-vip", "doubao-seedream-5-0", "doubao-seedream-5-0-pro", "gemini-3-pro-image-preview", "flux-2-pro", "flux-2-flex", "grok-imagine-1.0"],
+    "image-edit": ["gpt-image-2", "gpt-image-2-vip", "doubao-seedream-5-0", "gemini-3-pro-image-preview", "flux-kontext-pro", "flux-kontext-max", "grok-imagine-1.0-edit"],
     "image-fusion": ["gpt-image-2", "gpt-image-2-vip", "doubao-seedream-5-0", "gemini-3-pro-image-preview"],
     "text-gen-video": ["sora-2-vvip", "veo3.1-fast", "veo3.1-quality", "seedance-2", "seedance-2-fast", "kling-v3", "kling-3.0-turbo", "MiniMax-H3", "wan2.6", "happyhorse-1.1", "viduq3"],
     "image-gen-video": ["sora-2-vvip", "veo3.1-fast", "veo3.1-quality", "seedance-2", "seedance-2-fast", "kling-v3", "kling-3.0-turbo", "MiniMax-H3", "wan2.6", "happyhorse-1.1", "viduq3", "grok-video-1.5"],
@@ -79,29 +80,30 @@ TONGFLOW_SLOT_MODELS = {
 # needs the bearer token, so `authEnv` makes the app proxy the fetch
 # server-side (GET /api/plugins/model-catalog) instead of the browser calling
 # ToAPIs directly. A record matches a slot when every token is a substring of
-# the named field (arrays are JSON-serialized first); `supported_endpoint_types`
-# carries values like "chat_completions", so the tokens are deliberately the
-# short family words that survive ToAPIs' naming.
+# the named field (arrays are JSON-serialized first; a "!" token must be
+# absent). `supported_endpoint_types` values: "openai" (chat), "anthropic",
+# "gemini", "image-generation", "openai-video" — the last is also set on image
+# models, hence the negation for video slots.
 TONGFLOW_MODEL_CATALOG = {
     "url": "https://toapis.com/v1/models?type=all",
     "authEnv": "TOAPIS_API_KEY",
     "items": "data",
     "id": "id",
     "slots": {
-        "gen-text": {"supported_endpoint_types": "chat"},
-        "split-text": {"supported_endpoint_types": "chat"},
-        "combine-text": {"supported_endpoint_types": "chat"},
-        "image-describe": {"supported_endpoint_types": "chat"},
-        "image-gen-text": {"supported_endpoint_types": "chat"},
-        "image-gen": {"supported_endpoint_types": "image"},
-        "image-edit": {"supported_endpoint_types": "image"},
-        "image-fusion": {"supported_endpoint_types": "image"},
-        "text-gen-video": {"supported_endpoint_types": "video"},
-        "image-gen-video": {"supported_endpoint_types": "video"},
-        "images-gen-video": {"supported_endpoint_types": "video"},
-        "image-image-gen-video": {"supported_endpoint_types": "video"},
-        "refs-gen-video": {"supported_endpoint_types": "video"},
-        "video-image-gen-video-mix": {"supported_endpoint_types": "video"},
+        "gen-text": {"supported_endpoint_types": ["openai", "!image-generation", "!openai-video"]},
+        "split-text": {"supported_endpoint_types": ["openai", "!image-generation", "!openai-video"]},
+        "combine-text": {"supported_endpoint_types": ["openai", "!image-generation", "!openai-video"]},
+        "image-describe": {"supported_endpoint_types": ["openai", "!image-generation", "!openai-video"]},
+        "image-gen-text": {"supported_endpoint_types": ["openai", "!image-generation", "!openai-video"]},
+        "image-gen": {"supported_endpoint_types": "image-generation"},
+        "image-edit": {"supported_endpoint_types": "image-generation"},
+        "image-fusion": {"supported_endpoint_types": "image-generation"},
+        "text-gen-video": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
+        "image-gen-video": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
+        "images-gen-video": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
+        "image-image-gen-video": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
+        "refs-gen-video": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
+        "video-image-gen-video-mix": {"supported_endpoint_types": ["openai-video", "!image-generation"]},
     },
 }
 
@@ -204,6 +206,8 @@ def _http(
         raise _HttpStatus(e.code, err_body or str(e.reason), retry_after) from e
     except URLError as e:
         raise RuntimeError(f"Network error contacting ToAPIs: {e.reason}") from e
+    except TimeoutError as e:
+        raise RuntimeError(f"ToAPIs request timed out after {timeout:.0f}s") from e
     return resp.read(), resp.headers.get_content_type() or ""
 
 
@@ -328,17 +332,40 @@ def _upload_video(a: Asset) -> str:
 # ── Async tasks (image + video share one shape) ────────────────────────────
 
 
-def _task_id(obj: Dict[str, Any]) -> str:
+# Gateway-side timeouts on a submit (Cloudflare 524 / 502 / 504, or our own
+# socket timeout). The task may still have been created upstream, so we poll
+# by the client_business_id we attached instead of giving up.
+_SUBMIT_TIMEOUT_CODES = {502, 504, 524}
+
+
+def _submit_task(route: str, body: Dict[str, Any], label: str) -> str:
+    """POST a generation task; return the id to poll with. Every submit carries
+    a `client_business_id` so a gateway timeout can be recovered by polling."""
+    business_id = f"tongflow-{uuid.uuid4().hex}"
+    body = {**body, "client_business_id": business_id}
+    try:
+        obj = _json_request("POST", _base_url() + route, body, timeout=300)
+    except _HttpStatus as e:
+        if e.code not in _SUBMIT_TIMEOUT_CODES:
+            raise
+        log.warning("%s submit timed out at the gateway (HTTP %d); polling by %s", label, e.code, business_id)
+        return business_id
+    except RuntimeError as e:
+        if "timed out" not in str(e).lower():
+            raise
+        log.warning("%s submit timed out (%s); polling by %s", label, e, business_id)
+        return business_id
     task_id = obj.get("id") or obj.get("task_id")
     if not isinstance(task_id, str) or not task_id:
-        raise RuntimeError(f"ToAPIs task submit returned no id: {str(obj)[:300]}")
-    log.info("submitted task %s", task_id)
+        raise RuntimeError(f"ToAPIs {label} submit returned no id: {str(obj)[:300]}")
+    log.info("submitted %s task %s", label, task_id)
     return task_id
 
 
 def _poll_task(route: str, task_id: str, label: str) -> str:
     """Poll ``GET {route}/{task_id}`` until completed; return the first result URL."""
     deadline = time.monotonic() + _poll_timeout()
+    grace_until = time.monotonic() + 60.0
     delay = POLL_INITIAL_DELAY_S
     while True:
         time.sleep(delay)
@@ -346,6 +373,11 @@ def _poll_task(route: str, task_id: str, label: str) -> str:
         try:
             obj = _json_request("GET", f"{_base_url()}{route}/{task_id}", timeout=60)
         except _HttpStatus as e:
+            if e.code == 404 and task_id.startswith("tongflow-") and time.monotonic() < grace_until:
+                # Recovering from a timed-out submit: give the gateway a moment
+                # to register the task under our client_business_id.
+                log.info("task %s not visible yet; retrying", task_id)
+                continue
             if e.code == 429:
                 delay = max(POLL_INTERVAL_S, e.retry_after or POLL_INTERVAL_S)
                 log.warning("rate limited polling %s; retrying in %.0fs", task_id, delay)
@@ -405,24 +437,74 @@ def _gpt_image_resolution(width: Optional[int], height: Optional[int]) -> Option
 # ── Chat completions (text + vision) ───────────────────────────────────────
 
 
+def _sse_text(raw: str) -> str:
+    """Concatenate `choices[0].delta.content` over an SSE chat stream."""
+    out: List[str] = []
+    for line in raw.splitlines():
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            chunk = json.loads(payload)
+        except ValueError:
+            continue
+        choices = chunk.get("choices") if isinstance(chunk, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            continue
+        delta = choices[0].get("delta") or choices[0].get("message") or {}
+        piece = delta.get("content") if isinstance(delta, dict) else None
+        if isinstance(piece, str):
+            out.append(piece)
+    return "".join(out)
+
+
+CHAT_EMPTY_RETRIES = 2
+
+
 def _chat(slot: str, messages: List[Dict[str, Any]], **params: Any) -> str:
-    body: Dict[str, Any] = {"model": _active_model(slot), "messages": messages, "stream": False}
+    # Always stream: ToAPIs' non-streaming path for the GPT-5.x family
+    # intermittently returns an empty event stream (no choices, zero completion
+    # tokens) while the same request streams fine.
+    body: Dict[str, Any] = {"model": _active_model(slot), "messages": messages, "stream": True}
     for key, val in params.items():
         if val is not None:
             body[key] = val
-    obj = _json_request("POST", _base_url() + "/chat/completions", body)
-    choices = obj.get("choices") or []
-    content: Any = ""
-    if choices and isinstance(choices[0], dict):
-        content = (choices[0].get("message") or {}).get("content")
-    if isinstance(content, list):
-        # Some gateways return content parts; keep the text ones.
-        content = "".join(
-            str(p.get("text") or "") for p in content if isinstance(p, dict)
-        )
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError(f"Empty completion from ToAPIs: {str(obj)[:300]}")
-    return content
+    # Retry the rare empty answer; it succeeds on the next try.
+    last = ""
+    for attempt in range(CHAT_EMPTY_RETRIES + 1):
+        content = _chat_once(body)
+        if content.strip():
+            return content
+        last = content
+        log.warning("empty completion from ToAPIs (attempt %d/%d)", attempt + 1, CHAT_EMPTY_RETRIES + 1)
+    raise RuntimeError(f"Empty completion from ToAPIs after {CHAT_EMPTY_RETRIES + 1} attempts: {last[:300]}")
+
+
+def _chat_once(body: Dict[str, Any]) -> str:
+    raw, ctype = _http(
+        "POST",
+        _base_url() + "/chat/completions",
+        body=json.dumps(body).encode("utf-8"),
+        content_type="application/json",
+    )
+    text = raw.decode("utf-8", errors="replace")
+    # Accept a plain JSON completion too, in case a model ignores `stream`.
+    if ctype == "text/event-stream" or text.lstrip().startswith("data:"):
+        content: Any = _sse_text(text)
+    else:
+        obj = json.loads(text) if text.strip() else {}
+        choices = obj.get("choices") or [] if isinstance(obj, dict) else []
+        content = ""
+        if choices and isinstance(choices[0], dict):
+            content = (choices[0].get("message") or {}).get("content")
+        if isinstance(content, list):
+            # Some gateways return content parts; keep the text ones.
+            content = "".join(
+                str(p.get("text") or "") for p in content if isinstance(p, dict)
+            )
+    return content if isinstance(content, str) else ""
 
 
 def _text_and_image_parts(text: str, images: List[Asset]) -> List[Dict[str, Any]]:
@@ -559,8 +641,8 @@ def _generate_image(
             body["resolution"] = tier
     if images:
         body["image_urls"] = [_upload_image(img) for img in images]
-    obj = _json_request("POST", _base_url() + "/images/generations", body, timeout=300)
-    url = _poll_task("/images/generations", _task_id(obj), "image")
+    task_id = _submit_task("/images/generations", body, "image")
+    url = _poll_task("/images/generations", task_id, "image")
     content, mime = _download(url)
     return asset(content, mime=mime if mime.startswith("image/") else "image/png")
 
@@ -604,8 +686,8 @@ def _seconds(duration: Optional[float]) -> int:
 
 
 def _submit_video(body: Dict[str, Any]) -> Asset:
-    obj = _json_request("POST", _base_url() + "/videos/generations", body, timeout=300)
-    url = _poll_task("/videos/generations", _task_id(obj), "video")
+    task_id = _submit_task("/videos/generations", body, "video")
+    url = _poll_task("/videos/generations", task_id, "video")
     content, mime = _download(url)
     return asset(content, mime=mime if mime.startswith("video/") else "video/mp4")
 
