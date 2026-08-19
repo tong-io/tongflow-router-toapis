@@ -1,0 +1,25 @@
+{
+    "plugin": {
+        "name": "ToAPIs",
+        "description": "ToAPIs gateway — one key for GPT, Claude, Gemini, GPT Image 2, Seedream, Flux, Sora 2, Veo 3.1, Kling, Seedance, MiniMax and more; text, vision, image gen/edit and video.",
+        "icon": "/plugins/tongflow-router-toapis.svg"
+    },
+    "env": [
+        {
+            "key": "TOAPIS_API_KEY",
+            "required": true,
+            "description": "ToAPIs API key",
+            "url": "https://toapis.com/console/token"
+        },
+        {
+            "key": "TOAPIS_BASE_URL",
+            "default": "https://toapis.com/v1",
+            "description": "Override the ToAPIs endpoint"
+        },
+        {
+            "key": "TOAPIS_POLL_TIMEOUT_S",
+            "default": "900",
+            "description": "Max seconds to wait for an async image / video task"
+        }
+    ]
+}

@@ -1,0 +1,45 @@
+# tongflow-router-toapis
+
+Official [TongFlow](https://github.com/tong-io/tongflow) plugin for [ToAPIs](https://toapis.com) — one API key in front of GPT-5.x, Claude, Gemini, DeepSeek, Qwen, GLM, Kimi, MiniMax for text; GPT Image 2, Seedream, Gemini Image, Flux, Grok for images; Sora 2, Veo 3.1, Seedance 2, Kling, MiniMax H3, Wan, HappyHorse, Vidu for video — behind an OpenAI-compatible chat route plus unified async image / video routes.
+
+## Capabilities
+
+Implements these ABI slots (runs locally as a Python process, no GPU). Every slot has a per-node **model picker**:
+
+| Area | Slots | Default model | Route |
+| --- | --- | --- | --- |
+| Text | `gen-text`, `split-text`, `combine-text` | `gpt-5.6-terra` | `POST /v1/chat/completions` |
+| Vision | `image-describe`, `image-gen-text` | `gpt-5.6-terra` | chat, `image_url` data URI |
+| Image | `image-gen` | `gpt-image-2` | `POST /v1/images/generations` → poll `GET /v1/images/generations/{id}` |
+| Image | `image-edit`, `image-fusion` | `gpt-image-2` | same route with `image_urls` (inputs uploaded via `POST /v1/uploads/images` first) |
+| Video | `text-gen-video`, `image-gen-video` | `sora-2-vvip` | `POST /v1/videos/generations` → poll `GET /v1/videos/generations/{id}` |
+| Video | `images-gen-video` | `seedance-2` | same route, `reference_images` + `image_with_roles` |
+| Video | `video-edit` | `happyhorse-1.1` | same route, `action: video-edit` + uploaded source clip |
+
+### Models
+
+The dropdown shows a curated shortlist (`TONGFLOW_SLOT_MODELS`, first entry = default). ToAPIs' model list (`GET /v1/models?type=all`) is per-key and requires auth, so the canvas cannot fetch a public catalog; the plugin does accept **any id that list exposes** at run time, not only the shortlist. No TTS / transcription / video-understanding slots — ToAPIs does not offer those routes.
+
+Image size is mapped to the closest supported ratio (`size`, e.g. `16:9`) and, for the `gpt-image-*` family, a `resolution` tier (`1k` ≤ 1536 px, `2k` ≤ 2688 px, else `4k`). Video requests pass `duration` (rounded seconds, default `5`) and `aspect_ratio` (closest of `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9`); each model accepts a different set (Sora 2: 4/8/12 s, 16:9 or 9:16; Veo 3.1: 4/6/8 s; Seedance 2: 4–15 s …) and ToAPIs returns a clear 4xx for unsupported values. Generation routes take URLs only, so input images / videos are uploaded to ToAPIs (`/v1/uploads/*`, 10 MB image / 50 MB video limits) before the task is submitted; result URLs expire after 24 h, so the plugin downloads them immediately.
+
+## Credentials
+
+Add in TongFlow **Settings** (gear icon, top-right):
+
+| Key | Required | Notes |
+| --- | --- | --- |
+| `TOAPIS_API_KEY` | ✅ | Create one in the [ToAPIs console](https://toapis.com/console/token). |
+| `TOAPIS_BASE_URL` | optional | Override the default `https://toapis.com/v1`. |
+| `TOAPIS_POLL_TIMEOUT_S` | optional | Max seconds to wait for an async image / video task (default `900`). |
+
+Values are stored locally and take effect without a restart.
+
+## Smoke test
+
+```bash
+cd plugins/tongflow-router-toapis
+echo '{"nodeSlot":"gen-text","model":"gpt-5.6-terra","prompt":{"text":"Say hi in five words."}}' \
+  | TOAPIS_API_KEY=sk-... PYTHONPATH=../../sdk python entry.py
+```
+
+Plugin logs go to stderr; stdout is the single ABI JSON response.
