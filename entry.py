@@ -32,7 +32,48 @@ from urllib.request import Request, urlopen
 from tongflow.node_slots import NodeSlots
 from tongflow.progress import progress
 from tongflow.protocol import Asset, asset
-from tongflow.slots import node_slot
+from tongflow.slots import current_params, node_slot
+
+
+def _adv(name: str, default):
+    """Advanced-section override (``TONGFLOW_SLOT_PARAMS``) or the plugin default."""
+    v = current_params().get(name)
+    if v is None:
+        return default
+    if isinstance(default, bool):
+        return bool(v)
+    if isinstance(default, int):
+        return int(v)
+    if isinstance(default, float):
+        return float(v)
+    return v
+
+# Per-run knobs offered under the node's collapsed "Advanced" section.
+# Pure literal (the platform scanner reads it by AST, never imports this
+# module). Values reach the handlers via current_params(); an untouched
+# control is absent there and falls back to the plugin default.
+TONGFLOW_SLOT_PARAMS = {
+    "gen-text": {
+        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+    },
+    "split-text": {
+        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+    },
+    "combine-text": {
+        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+    },
+    "image-describe": {
+        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+    },
+    "image-gen-text": {
+        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+    },
+}
 from tongflow.models.combine_text import CombineTextInput, CombineTextOutput
 from tongflow.models.gen_text import GenTextInput, GenTextOutput
 from tongflow.models.image_describe import ImageDescribeInput, ImageDescribeOutput
@@ -471,6 +512,11 @@ def _chat(slot: str, messages: List[Dict[str, Any]], **params: Any) -> str:
     for key, val in params.items():
         if val is not None:
             body[key] = val
+    adv = current_params()
+    if adv.get("temperature") is not None:
+        body.setdefault("temperature", float(adv["temperature"]))
+    if adv.get("reasoning_effort"):
+        body["reasoning_effort"] = str(adv["reasoning_effort"])
     # Retry the rare empty answer; it succeeds on the next try.
     last = ""
     for attempt in range(CHAT_EMPTY_RETRIES + 1):
