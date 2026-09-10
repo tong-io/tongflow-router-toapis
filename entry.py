@@ -54,24 +54,24 @@ def _adv(name: str, default):
 # control is absent there and falls back to the plugin default.
 TONGFLOW_SLOT_PARAMS = {
     "gen-text": {
-        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
-        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+        "temperature": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["default", "minimal", "low", "medium", "high"], "default": "default", "label": "Reasoning effort", "description": "Reasoning models only; default = the model's own."},
     },
     "split-text": {
-        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
-        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+        "temperature": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["default", "minimal", "low", "medium", "high"], "default": "default", "label": "Reasoning effort", "description": "Reasoning models only; default = the model's own."},
     },
     "combine-text": {
-        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
-        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+        "temperature": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["default", "minimal", "low", "medium", "high"], "default": "default", "label": "Reasoning effort", "description": "Reasoning models only; default = the model's own."},
     },
     "image-describe": {
-        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
-        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+        "temperature": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["default", "minimal", "low", "medium", "high"], "default": "default", "label": "Reasoning effort", "description": "Reasoning models only; default = the model's own."},
     },
     "image-gen-text": {
-        "temperature": {"type": "number", "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
-        "reasoning_effort": {"type": "select", "options": ["minimal", "low", "medium", "high"], "label": "Reasoning effort", "description": "Reasoning models only; ignored by the rest."},
+        "temperature": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.1, "label": "Temperature"},
+        "reasoning_effort": {"type": "select", "options": ["default", "minimal", "low", "medium", "high"], "default": "default", "label": "Reasoning effort", "description": "Reasoning models only; default = the model's own."},
     },
 }
 from tongflow.models.combine_text import CombineTextInput, CombineTextOutput
